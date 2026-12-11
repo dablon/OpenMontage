@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -116,7 +117,38 @@ class PiperTTS(BaseTool):
     def get_status(self) -> ToolStatus:
         if shutil.which("piper"):
             return ToolStatus.AVAILABLE
+        # The pip package may be installed without a console script on PATH.
+        if self._module_available():
+            return ToolStatus.AVAILABLE
         return ToolStatus.UNAVAILABLE
+
+    @staticmethod
+    def _module_available() -> bool:
+        try:
+            import importlib.util
+
+            for name in ("piper", "piper_tts"):
+                if importlib.util.find_spec(name) is not None:
+                    return True
+        except Exception:
+            pass
+        return False
+
+    @staticmethod
+    def _command(args: list[str]) -> list[str]:
+        """Build the argv that launches piper on this platform.
+
+        Two Windows traps live here. First, the pip package ships a `piper.cmd`
+        shim, and CreateProcess cannot launch a .cmd directly - it has to go
+        through cmd.exe. Second, the package may be installed with no console
+        script at all, in which case `python -m piper` is the way in.
+        """
+        exe = shutil.which("piper")
+        if exe:
+            if Path(exe).suffix.lower() in {".cmd", ".bat"}:
+                return [os.environ.get("COMSPEC", "cmd.exe"), "/c", exe, *args]
+            return [exe, *args]
+        return [sys.executable, "-m", "piper", *args]
 
     def estimate_cost(self, inputs: dict[str, Any]) -> float:
         return 0.0
@@ -138,16 +170,22 @@ class PiperTTS(BaseTool):
         output_path = Path(inputs.get("output_path", "tts_output.wav"))
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
+        # Piper's CLI flag for the output file was renamed between the
+        # rhasspy 1.x releases and the current 2.x package:
+        #   1.x: --output_file      2.x: --output-file / -f
+        # Everything else this tool passes is unchanged between the two. Build
+        # the argv for the installed CLI rather than assuming one of them.
+        output_flag = self._output_flag()
+
         proc = subprocess.run(
-            [
-                "piper",
+            self._command([
                 "--model", inputs.get("model", "en_US-lessac-medium"),
                 "--data-dir", str(self._voice_data_dir()),
                 "--speaker", str(inputs.get("speaker_id", 0)),
                 "--length-scale", str(inputs.get("length_scale", 1.0)),
                 "--sentence-silence", str(inputs.get("sentence_silence", 0.3)),
-                "--output_file", str(output_path),
-            ],
+                output_flag, str(output_path),
+            ]),
             input=inputs["text"],
             capture_output=True,
             text=True,
@@ -176,3 +214,21 @@ class PiperTTS(BaseTool):
             artifacts=[str(output_path)],
             model=inputs.get("model", "en_US-lessac-medium"),
         )
+
+    @staticmethod
+    def _output_flag() -> str:
+        """`--output-file` on piper 2.x, `--output_file` on the 1.x releases."""
+        try:
+            proc = subprocess.run(
+                ["piper", "--help"], capture_output=True, text=True, timeout=30,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            )
+            help_text = (proc.stdout or "") + (proc.stderr or "")
+        except Exception:
+            return "--output_file"
+        if "--output-file" in help_text:
+            return "--output-file"
+        if "--output_file" in help_text:
+            return "--output_file"
+        return "-f"
+
