@@ -6,6 +6,23 @@ export async function getJSON(url) {
   return res.json();
 }
 
+export async function postJSON(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  if (!res.ok) {
+    let detail = `${res.status} ${url}`;
+    try {
+      const data = await res.json();
+      if (data && data.detail) detail = data.detail;
+    } catch { /* non-JSON error body */ }
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {

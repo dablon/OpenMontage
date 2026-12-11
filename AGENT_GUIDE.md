@@ -222,7 +222,7 @@ projects/<project-name>/
 At pipeline initialization, before any stage runs:
 
 1. **Initialize the workspace**: `python -c "from lib.checkpoint import init_project; init_project('<project-id>', title='<Title>', pipeline_type='<pipeline>')"` — creates the layout above and writes `project.json` (the marker the Backlot board reads).
-2. **Open the board**: run `python -m backlot open <project-id>`. This starts the Backlot server if needed and opens the user's browser at the project's live board. If the command fails, continue the production — the board is an observer, never a blocker. This is the agent's ONLY board duty; the board derives everything else from disk.
+2. **Open the board**: run `python -m backlot open <project-id>`. This starts the Backlot server if needed and opens the user's browser at the project's live board. If the command fails, continue the production — the board is never a blocker. The board derives everything from disk, with one exception: it can also *carry an approval* (see "Gate Approval Channel" below).
 
 All tools and agents must write outputs to these paths — **always pass an explicit `output_path` under `projects/<project-id>/`**. Assets written to the repo root, cwd, or temp dirs are invisible to the user's board and violate the workspace contract.
 
@@ -599,6 +599,34 @@ The checkpoint protocol meta skill (`skills/meta/checkpoint-protocol.md`) teache
 - When approval is required: write the checkpoint as `awaiting_human`, present artifact summary, review findings, and cost snapshot — then **END YOUR TURN**. Doing further pipeline work in the same response is a gate violation.
 - **Approval is per-gate.** An early "go ahead" never covers later gates; explicit full-run pre-authorization must be recorded as a `decision_log` entry (`category: "approval_policy"`) to count.
 - Wait for human to approve, request revision, or abort.
+
+### Gate Approval Channel
+
+A gate is a human decision, and the human needs a way to give it. Two channels exist, and they are equivalent — use whichever the human reaches for.
+
+| Channel | How it works |
+|---|---|
+| **Chat** (default) | The human replies in chat. The agent reads the reply and acts on it. |
+| **Backlot board** | The board's review-gate card has **APPROVE** and **REQUEST CHANGES** buttons. They write a *request* into the project directory (`gate_response.json`), which the agent consumes on its next pass. |
+| **Automatic** | The board's **AUTO-APPROVE** toggle puts the project in automatic mode: the agent approves its own gates and never pauses. |
+
+The board's buttons do **not** write checkpoints. Approving on the board *arms* a decision; only the agent writes `human_approved=True` into the checkpoint, so "only the agent can advance a stage" stays true.
+
+**Agent-side contract** (the board is passive — the agent must look):
+
+```bash
+python scripts/gate.py status  <project-id>   # pending gate, policy, armed decision
+python scripts/gate.py consume <project-id>    # read + clear the armed decision
+python scripts/gate.py policy  <project-id> --mode automatic
+```
+
+Rules:
+
+1. **On any user message, check for an armed decision first.** If `gate_response.json` holds a decision for the stage currently at `awaiting_human`, act on it — the chat message is just the wake-up, its content does not need to contain the decision. This is the fix for the "I approved it on the board and nothing happened" failure.
+2. `approve` → re-write the checkpoint as `completed`, `human_approved=True`, then `gate.py consume`.
+3. `reject` → treat the note as revision feedback, go back to the stage director, produce revised artifacts, re-review, re-checkpoint.
+4. **Automatic mode is the explicit full-run pre-authorization** and MUST be recorded as a `decision_log` entry (`category: "approval_policy"`) the first time the agent reads the policy. `lib/checkpoint.py` flips `awaiting_human` → `completed` with `human_approved=True` on its own in this mode and stamps `metadata.auto_approved = true`; the decision-log entry is what makes that legitimate.
+5. A board approval for a *different* stage than the one currently awaiting is not a valid decision — do not apply it.
 
 ## Communication Protocol
 

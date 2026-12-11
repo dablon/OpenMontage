@@ -2,7 +2,15 @@
 
 The watcher observes ``projects/`` with watchfiles; on any change it bumps a
 per-project version and wakes SSE subscribers, who tell the browser to
-refetch state. The server never writes to project directories.
+refetch state.
+
+The server writes exactly one kind of file into a project directory: the
+**gate request** (``gate_response.json``) and the **approval policy**
+(``approval_policy.json``), both owned by ``lib/gate_approval.py``. Those are
+*requests and settings*, not pipeline state — the server never writes
+checkpoints or artifacts. Approving a gate still means the agent re-writes the
+checkpoint with ``human_approved=True``, so the governance contract that only
+the agent can advance a stage stays intact.
 """
 
 from __future__ import annotations
@@ -27,6 +35,13 @@ from backlot.state import (
     series_from_disk,
     summarize_project,
 )
+from lib.gate_approval import (
+    MODES,
+    gate_state,
+    write_approval_policy,
+    write_gate_response,
+)
+
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
@@ -188,6 +203,54 @@ def create_app() -> FastAPI:
     async def project_state(project_id: str) -> dict:
         project_dir = _safe_project_dir(project_id)
         return await asyncio.to_thread(load_board_state, project_dir)
+
+    # ---- Gate approval (the board can answer a gate, not just show it) ---
+
+    @app.get("/api/project/{project_id}/gate")
+    async def project_gate(project_id: str) -> dict:
+        project_dir = _safe_project_dir(project_id)
+        state = await asyncio.to_thread(load_board_state, project_dir)
+        awaiting = next(
+            (s for s in state.get("stages", []) if s.get("status") == "awaiting_human"),
+            None,
+        )
+        gate = gate_state(project_dir)
+        gate["pending_gate_stage"] = awaiting.get("name") if awaiting else None
+        gate["stages"] = [s.get("name") for s in state.get("stages", [])]
+        return gate
+
+    @app.post("/api/project/{project_id}/gate")
+    async def post_project_gate(project_id: str, body: dict) -> dict:
+        project_dir = _safe_project_dir(project_id)
+        stage = str((body or {}).get("stage") or "").strip()
+        decision = str((body or {}).get("decision") or "").strip().lower()
+        note = str((body or {}).get("note") or "").strip()
+        actor = str((body or {}).get("actor") or "board").strip() or "board"
+
+        state = await asyncio.to_thread(load_board_state, project_dir)
+        known = {s.get("name") for s in state.get("stages", [])}
+        if stage not in known:
+            raise HTTPException(status_code=400, detail=f"unknown stage: {stage!r}")
+
+        try:
+            payload = write_gate_response(project_dir, project_id, stage, decision, note, actor)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        hub.publish(project_id)
+        return payload
+
+    @app.post("/api/project/{project_id}/approval-policy")
+    async def post_project_approval_policy(project_id: str, body: dict) -> dict:
+        project_dir = _safe_project_dir(project_id)
+        mode = str((body or {}).get("mode") or "").strip().lower()
+        if mode not in MODES:
+            raise HTTPException(
+                status_code=400, detail=f"mode must be one of {list(MODES)}"
+            )
+        payload = write_approval_policy(project_dir, project_id, mode)
+        hub.publish(project_id)
+        return payload
 
     @app.get("/api/project/{project_id}/events")
     async def project_events(project_id: str, request: Request) -> StreamingResponse:

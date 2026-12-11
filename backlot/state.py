@@ -666,8 +666,25 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
         "last_activity": last_activity,
         "live": bool(last_activity and (now - last_activity) < LIVE_WINDOW_SECONDS),
     }
+    state["gate"] = _gate_state_for(project_dir, stages)
     state["poster"] = _find_poster(project_dir, state)
     return state
+
+
+def _gate_state_for(project_dir: Path, stages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Gate controls state: policy, any pending request, and the gated stage."""
+    from lib.gate_approval import gate_state
+
+    gate = gate_state(project_dir)
+    awaiting = next(
+        (s for s in stages if s.get("status") == "awaiting_human"), None
+    )
+    gate["pending_gate_stage"] = awaiting.get("name") if awaiting else None
+    gate["gated_stage_names"] = [
+        s.get("name") for s in stages if s.get("gated")
+    ]
+    return gate
+
 
 
 def _series_of(marker: dict[str, Any]) -> Optional[str]:

@@ -142,6 +142,36 @@ When `human_approval_default: true`:
      (the superseded checkpoint is preserved automatically in `history/`)
    - **Abort** → stop the pipeline
 
+   4b. **Check the Backlot board first.** The board's review-gate card has
+      APPROVE / REQUEST CHANGES buttons, and the human may use them instead
+      of replying in chat. On *every* user message, before interpreting the
+      message text, run:
+
+      ```bash
+      python scripts/gate.py status <project-id>
+      ```
+
+      If an armed decision exists for the stage currently parked at
+      `awaiting_human`, act on it — the chat message is only the wake-up:
+
+      - `approve` → re-write the checkpoint with `status="completed"`,
+        `human_approved=True`, then `python scripts/gate.py consume
+        <project-id>` to clear the request.
+      - `reject` → treat the attached note as revision feedback, go back to
+        the stage director, revise, re-review, re-checkpoint.
+
+      A decision aimed at a different stage is not a valid decision for the
+      stage you are on — ignore it and ask.
+
+   4c. **Automatic mode.** If `gate.py status` reports `policy: "automatic"`,
+      the run opted into full-run pre-authorization: write gated stages as
+      `status="completed"` with `human_approved=True` and keep going without
+      ending the turn. `lib/checkpoint.py` already performs this flip and
+      stamps `metadata.auto_approved = true`. This mode is the "explicit
+      full-run pre-authorization" referenced below, so it MUST be recorded in
+      the `decision_log` as `category: "approval_policy"` the first time you
+      read the policy — do it once, at the moment you read it.
+
 5. **Approval is per-gate.** A prior approval, however broad ("looks great,
    go ahead and make the whole thing"), never covers a later gate. If the
    user explicitly pre-authorizes the full run, record that as a

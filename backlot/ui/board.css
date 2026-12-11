@@ -1055,4 +1055,72 @@ body:not(.first) .approval-review { animation: none; }
   .approval-review-foot { align-items: flex-start; flex-direction: column; }
   .approval-review-foot button { width: 100%; }
   .approval-status { white-space: normal; }
+  .gate-controls { margin: 0 26px 22px; }
+  .gate-note-row { margin-bottom: 10px; }
+  .gate-note { width: 100%; }
+  .gate-row { flex-wrap: wrap; }
+  .gate-row .gate-btn { flex: 1 1 150px; width: auto; }
+  .gate-note-echo { margin: 8px 0 10px; }
 }
+
+/* ---------- gate approval controls ---------- */
+.gate-controls {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+}
+.gate-note-row { display: flex; }
+.gate-note {
+  flex: 1; padding: 9px 12px; font: inherit; font-size: calc(12px * var(--fs-scale));
+  color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--border-soft); border-radius: 8px;
+}
+.gate-note:focus { outline: none; border-color: var(--amber); }
+.gate-note::placeholder { color: var(--text-3); }
+.gate-row { display: flex; gap: 10px; align-items: center; }
+.gate-btn {
+  flex: none; padding: 10px 16px; cursor: pointer; font: inherit;
+  font-family: var(--mono); font-size: calc(10px * var(--fs-scale)); letter-spacing: .12em;
+  text-transform: uppercase; color: var(--text-2);
+  background: var(--surface-2); border: 1px solid var(--border-soft); border-radius: 8px;
+  transition: border-color .15s, color .15s, background .15s, transform .12s;
+}
+.gate-btn:hover { border-color: var(--amber); color: var(--text); transform: translateY(-1px); }
+.gate-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.gate-approve {
+  color: var(--green); border-color: color-mix(in srgb, var(--green) 55%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+.gate-approve:hover { border-color: var(--green); color: var(--green); }
+.gate-changes {
+  color: var(--amber); border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+  background: var(--amber-dim);
+}
+.gate-changes:hover { border-color: var(--amber); color: var(--amber); }
+.gate-policy.is-on {
+  color: var(--amber); border-color: var(--amber); background: var(--amber-dim);
+}
+.gate-hint {
+  font-size: calc(10.5px * var(--fs-scale)); color: var(--text-3); line-height: 1.5;
+}
+.gate-sent {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline;
+  padding: 11px 13px; border-radius: 8px;
+  font-size: calc(11.5px * var(--fs-scale)); line-height: 1.5;
+  border: 1px solid var(--border-soft); background: var(--surface-2); color: var(--text-2);
+}
+.gate-sent.is-ok {
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: color-mix(in srgb, var(--green) 10%, transparent); color: var(--green);
+}
+.gate-sent.is-no {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-dim); color: var(--amber);
+}
+.gate-sent-tail { color: var(--text-3); font-size: calc(10.5px * var(--fs-scale)); }
+.gate-note-echo {
+  padding: 9px 12px; border-left: 2px solid var(--amber);
+  background: color-mix(in srgb, var(--amber) 7%, var(--surface-2));
+  color: var(--text-2); font-size: calc(11.5px * var(--fs-scale)); line-height: 1.5;
+}
+

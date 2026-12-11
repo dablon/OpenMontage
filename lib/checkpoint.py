@@ -15,6 +15,7 @@ from typing import Any, Optional
 import jsonschema
 
 from schemas.artifacts import ARTIFACT_NAMES, validate_artifact
+from lib.gate_approval import is_auto_approved as _is_auto_approved
 
 # All known stages across all pipelines (used only for artifact name lookup).
 ALL_KNOWN_STAGES = frozenset([
@@ -498,6 +499,25 @@ def write_checkpoint(
     gated = bool(manifest_gate) or human_approval_required
     if gated:
         human_approval_required = True
+
+        # Automatic approval policy. A project may opt into "automatic" mode,
+        # which is the explicit full-run pre-authorization the AGENT_GUIDE
+        # contemplates. In that mode a gated stage is written "completed" with
+        # human_approved=True instead of parking at "awaiting_human", so the
+        # run never stalls on a gate nobody is watching.
+        #
+        # The agent MUST record this in decision_log (category="approval_policy")
+        # the first time it reads the policy — the checkpoint writer cannot
+        # enforce that, so the audit trail carries a marker here instead:
+        # metadata.auto_approved = True.
+        auto_approved = False
+        if status == "awaiting_human" and not human_approved:
+            project_dir = pipeline_dir / project_id
+            if _is_auto_approved(project_dir):
+                status = "completed"
+                human_approved = True
+                auto_approved = True
+
         if status == "completed" and not human_approved:
             gate_source = (
                 f"human_approval_default: true in the {pipeline_type!r} manifest"
@@ -512,6 +532,8 @@ def write_checkpoint(
                 f"user, END YOUR TURN, and only after the user approves "
                 f"re-write with status='completed', human_approved=True."
             )
+    else:
+        auto_approved = False
 
     _enforce_stage_prerequisites(
         pipeline_dir,
@@ -543,6 +565,8 @@ def write_checkpoint(
         checkpoint["error"] = error
     if metadata is not None:
         checkpoint["metadata"] = metadata
+    if auto_approved:
+        checkpoint.setdefault("metadata", {})["auto_approved"] = True
 
     # Merge decision_log: if this checkpoint carries new decisions,
     # append them to the project-level decision log file, then write the

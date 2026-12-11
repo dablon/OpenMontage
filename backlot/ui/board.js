@@ -2,7 +2,7 @@
 
 import {
   STAGE_ICONS, el, fmtAgo, fmtClock, fmtDuration, fmtMoney,
-  getJSON, mediaURL, subscribe, thumbURL, waveBars,
+  getJSON, postJSON, mediaURL, subscribe, thumbURL, waveBars,
 } from "/ui/lib.js";
 
 const rawProjectPath = location.pathname.split("/p/")[1] || "";
@@ -19,6 +19,105 @@ let selectedStage = null;   // stage drawer open for this stage name
 let activeRender = 0;
 let replay = null;          // {t0, t1, t, playing} — replay mode when non-null
 let firstPaint = true;
+let gateNote = "";
+let gateBusy = false;
+
+// ---- Gate approval ------------------------------------------------------
+// The board can answer a gate, not just display it. APPROVE / REQUEST CHANGES
+// write a *request* (lib/gate_approval.py) that the agent consumes on its next
+// pass — the agent still owns the checkpoint, so the governance contract that
+// only the agent can advance a stage is unchanged.
+
+async function sendGateDecision(stage, decision, note) {
+  if (gateBusy) return;
+  gateBusy = true;
+  try {
+    await postJSON(`/api/project/${encodedProjectId}/gate`, { stage, decision, note });
+    gateNote = "";
+  } catch (err) {
+    alert(`Could not send the decision: ${err.message}`);
+  } finally {
+    gateBusy = false;
+    render();
+  }
+}
+
+async function setApprovalPolicy(mode) {
+  if (gateBusy) return;
+  gateBusy = true;
+  try {
+    await postJSON(`/api/project/${encodedProjectId}/approval-policy`, { mode });
+  } catch (err) {
+    alert(`Could not change the approval policy: ${err.message}`);
+  } finally {
+    gateBusy = false;
+    render();
+  }
+}
+
+function renderGateControls(s, awaiting) {
+  const gate = s.gate || {};
+  const policy = gate.policy || "manual";
+  const response = gate.response;
+  const stage = awaiting.name;
+  const responded = Boolean(response && response.stage === stage);
+  const auto = policy === "automatic";
+
+  const policyToggle = el("button", {
+    class: `gate-btn gate-policy${auto ? " is-on" : ""}`,
+    type: "button",
+    title: auto
+      ? "Automatic: the agent approves its own gates and never pauses"
+      : "Manual: the agent pauses at every gate",
+    onclick: () => setApprovalPolicy(auto ? "manual" : "automatic"),
+  }, auto ? "AUTO-APPROVE: ON" : "AUTO-APPROVE: OFF");
+
+  if (responded) {
+    const approved = response.decision === "approve";
+    return el("div", { class: "gate-controls" },
+      el("div", { class: `gate-sent ${approved ? "is-ok" : "is-no"}` },
+        approved
+          ? `Approval sent at ${fmtClock(response.created_at)}.`
+          : `Changes requested at ${fmtClock(response.created_at)}.`,
+        el("span", { class: "gate-sent-tail" },
+          "Send any message to the agent to continue — or turn on auto-approve."),
+      ),
+      response.note ? el("div", { class: "gate-note-echo" }, `“${response.note}”`) : null,
+      el("div", { class: "gate-row" },
+        el("button", {
+          class: "gate-btn", type: "button",
+          onclick: () => sendGateDecision(stage, approved ? "reject" : "approve", gateNote),
+        }, approved ? "UNDO — REQUEST CHANGES" : "APPROVE"),
+        policyToggle,
+      ),
+    );
+  }
+
+  return el("div", { class: "gate-controls" },
+    el("div", { class: "gate-note-row" },
+      el("input", {
+        class: "gate-note", type: "text", value: gateNote,
+        placeholder: "Optional note for the agent…",
+        oninput: (e) => { gateNote = e.target.value; },
+      }),
+    ),
+    el("div", { class: "gate-row" },
+      el("button", {
+        class: "gate-btn gate-approve", type: "button",
+        onclick: () => sendGateDecision(stage, "approve", gateNote),
+      }, "APPROVE"),
+      el("button", {
+        class: "gate-btn gate-changes", type: "button",
+        onclick: () => sendGateDecision(stage, "reject", gateNote),
+      }, "REQUEST CHANGES"),
+      policyToggle,
+    ),
+    el("div", { class: "gate-hint" },
+      auto
+        ? "Auto-approve is on — the agent will not pause at the next gates."
+        : "The agent is paused here. Approving here arms the decision; send any chat message to release it."),
+  );
+}
 
 function applyTheme(theme) {
   currentTheme = theme === "light" ? "light" : "dark";
@@ -515,7 +614,7 @@ function renderApprovalReview(s) {
       el("div", {},
         el("div", { class: "approval-eyebrow" }, "REVIEW GATE"),
         el("h2", {}, `${humanize(awaiting.name)} is ready for your review`),
-        el("p", {}, "Review the artifact here, then reply in chat to approve it or request changes."),
+        el("p", {}, "Review the artifact here, then approve below — or reply in chat."),
       ),
       el("span", { class: "approval-status" }, "PENDING APPROVAL"),
     ),
@@ -528,6 +627,7 @@ function renderApprovalReview(s) {
         : "This is the final approval gate."),
       el("button", { type: "button", onclick: () => toggleDrawer(awaiting.name) }, "OPEN FULL ARTIFACT"),
     ),
+    renderGateControls(s, awaiting),
   );
 }
 
@@ -884,11 +984,19 @@ function renderNoState(s) {
 function renderAwaitingNotice(s) {
   const awaiting = s.stages.find((x) => x.status === "awaiting_human");
   if (!awaiting) return null;
+  const gate = s.gate || {};
+  const policy = gate.policy || "manual";
+  const auto = policy === "automatic";
+  const armed = gate.response && gate.response.stage === awaiting.name;
   return el("div", { class: "notice" },
     el("span", { style: "font-size:calc(16px * var(--fs-scale))" }, "◈"),
     el("span", {},
       el("b", {}, `The ${awaiting.name} stage is waiting for your review. `),
-      "The agent is paused at this gate — reply ", el("b", {}, "in chat"), " to approve or request changes."));
+      auto
+        ? "Auto-approve is on — the agent will not pause at the next gates."
+        : armed
+          ? `Your decision is armed. Send any message to the agent to release it, or use the ${gate.response.decision === "approve" ? "APPROVE" : "REQUEST CHANGES"} button below to change it.`
+          : "Approve below, or reply ", el("b", {}, "in chat"), " to approve or request changes."));
 }
 
 // ---------------------------------------------------------------------------
