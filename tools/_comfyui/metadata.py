@@ -212,6 +212,43 @@ BUNDLED_MODEL_STACKS: dict[str, list[dict[str, Any]]] = {
             ),
         },
     ],
+    # Wan 2.2 TI2V-5B through ComfyUI-GGUF.  This is the only Wan 2.2 stack
+    # that fits a 12GB card: the 5B transformer is 5B params, Q5_K_M keeps the
+    # resident footprint at 3.55GB, and the 16x-VAE TI2V line loads complete
+    # ("full load: True") instead of streaming.  The INT8 ConvRot umT5 encoder
+    # is preferred over the FP8 one because INT8 tensor ops are native on
+    # Ampere while FP8 is emulated there — it costs ~400MB less VRAM.
+    "wan22-ti2v-5b-gguf": [
+        {
+            "role": "diffusion_model",
+            "name": "Wan2.2-TI2V-5B-Q5_K_M.gguf",
+            "quantization": "GGUF Q5_K_M",
+            "destination_hint": "ComfyUI/models/diffusion_models/",
+            "download_url": (
+                "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/"
+                "blob/main/Wan2.2-TI2V-5B-Q5_K_M.gguf"
+            ),
+        },
+        {
+            "role": "text_encoder",
+            "name": "umt5_xxl_int8_convrot.safetensors",
+            "quantization": "INT8 ConvRot",
+            "destination_hint": "ComfyUI/models/text_encoders/",
+            "download_url": (
+                "https://huggingface.co/Comfy-Org/Wan-2.2/blob/main/split_files/"
+                "text_encoders/umt5_xxl_int8_convrot.safetensors"
+            ),
+        },
+        {
+            "role": "video_vae",
+            "name": "wan2.2_vae.safetensors",
+            "destination_hint": "ComfyUI/models/vae/",
+            "download_url": (
+                "https://huggingface.co/Comfy-Org/Wan-2.2/blob/main/split_files/vae/"
+                "wan2.2_vae.safetensors"
+            ),
+        },
+    ],
     "ace-step-1-t2a": [
         {
             "role": "checkpoint",

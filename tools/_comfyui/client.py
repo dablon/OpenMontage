@@ -194,6 +194,10 @@ class ComfyUIClient:
         node_to_key = {
             "CheckpointLoaderSimple": ("ckpt_name", "checkpoints"),
             "UNETLoader": ("unet_name", "diffusion_models"),
+            # ComfyUI-GGUF exposes the same folder as UNETLoader under a
+            # different node class; without this the .gguf files are invisible
+            # to check_models() and every GGUF stack reports as missing.
+            "UnetLoaderGGUF": ("unet_name", "diffusion_models"),
             "VAELoader": ("vae_name", "vae"),
             "CLIPLoader": ("clip_name", "clip"),
             "LoraLoaderModelOnly": ("lora_name", "loras"),
@@ -527,12 +531,15 @@ class ComfyUIClient:
         node_output = outputs.get(output_node, {})
 
         # ComfyUI stores images/video frames under "images", legacy GIFs
-        # under "gifs", and the native SaveAudio node's output under "audio".
+        # under "gifs", the native SaveVideo node's output under "videos"
+        # (older builds used the singular "video"), and SaveAudio under
+        # "audio".
         items = (
             node_output.get("images", [])
             or node_output.get("gifs", [])
-            or node_output.get("audio", [])
+            or node_output.get("videos", [])
             or node_output.get("video", [])
+            or node_output.get("audio", [])
         )
         if not items:
             raise ComfyUIError(

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "skill": {
+      "*": "allow"
+    },
+    "bash": {
+      "*wan22_render.py*": "allow",
+      "*setup_wan22_models.py*": "allow"
+    }
+  }
+}
