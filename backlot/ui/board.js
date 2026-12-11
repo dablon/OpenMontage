@@ -229,6 +229,25 @@ function stageSub(st) {
   return "";
 }
 
+function renderProgress(s) {
+  const p = s.progress;
+  if (!p || !p.unit) return null;
+  const elapsed = Number(p.elapsed_seconds) || 0;
+  const em = Math.floor(elapsed / 60);
+  const es = Math.round(elapsed % 60);
+  const eta = Number(p.eta_remaining_seconds);
+  const parts = [`${em}m ${String(es).padStart(2, "0")}s elapsed`];
+  if (Number.isFinite(eta) && eta > 0) parts.push(`~${Math.ceil(eta / 60)}m left`);
+  if (p.note) parts.push(p.note);
+  return el("div", { class: "progress-live" },
+    el("span", { class: "progress-spin", "aria-hidden": "true" }, "◉"),
+    el("span", {},
+      el("b", {}, p.unit),
+      el("span", { class: "progress-meta" }, " · " + parts.join(" · ")),
+    ),
+  );
+}
+
 function renderRail(s) {
   const rail = el("nav", { class: "rail" });
   let pendingIndex = 1;
@@ -1172,6 +1191,8 @@ function render() {
   app.innerHTML = "";
   app.append(renderSlate(s));
   app.append(renderRail(s));
+  const live = renderProgress(s);
+  if (live) app.append(live);
   const replayBar = renderReplayBar(state);
   if (replayBar) app.append(replayBar);
   const drawer = renderDrawer(s);

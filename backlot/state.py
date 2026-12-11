@@ -579,9 +579,31 @@ def _last_activity(project_dir: Path) -> float:
     try:
         candidates = list(project_dir.glob("checkpoint_*.json"))
         candidates.append(project_dir / "events.jsonl")
+        # The heartbeat a long-running tool writes while it works. Without it
+        # a 20-minute local render reads as a dead agent: nothing lands in
+        # projects/ for the whole job and the stall detector fires at 10
+        # minutes while the GPU is still 100% busy.
+        candidates.append(project_dir / "progress.json")
         art = project_dir / "artifacts"
         if art.is_dir():
             candidates.extend(art.glob("*.json"))
+        # Generated assets are activity too - a finished clip is proof of life.
+        assets_dir = project_dir / "assets"
+        if assets_dir.is_dir():
+            for child in assets_dir.iterdir():
+                try:
+                    if child.is_file():
+                        candidates.append(child)
+                    elif child.is_dir():
+                        # Bounded: only the newest few files per subdirectory.
+                        newest = sorted(
+                            child.iterdir(),
+                            key=lambda p: p.stat().st_mtime,
+                            reverse=True,
+                        )[:5]
+                        candidates.extend(newest)
+                except OSError:
+                    continue
         for p in candidates:
             try:
                 latest = max(latest, p.stat().st_mtime)
@@ -667,6 +689,7 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
         "live": bool(last_activity and (now - last_activity) < LIVE_WINDOW_SECONDS),
     }
     state["gate"] = _gate_state_for(project_dir, stages)
+    state["progress"] = _read_json(project_dir / "progress.json")
     state["poster"] = _find_poster(project_dir, state)
     return state
 

@@ -1063,6 +1063,19 @@ body:not(.first) .approval-review { animation: none; }
   .gate-note-echo { margin: 8px 0 10px; }
 }
 
+/* ---------- live progress heartbeat ---------- */
+.progress-live {
+  display: flex; align-items: center; gap: 10px;
+  max-width: 1000px; margin: 0 auto 14px; padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--border-soft));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--amber) 8%, var(--surface-2));
+  color: var(--text-2); font-size: calc(11.5px * var(--fs-scale)); line-height: 1.5;
+}
+.progress-live b { color: var(--text); font-weight: 600; }
+.progress-spin { color: var(--amber); animation: ringpulse 1.8s ease-in-out infinite; }
+.progress-meta { color: var(--text-3); font-family: var(--mono); font-size: calc(10px * var(--fs-scale)); letter-spacing: .06em; }
+
 /* ---------- gate approval controls ---------- */
 .gate-controls {
   display: grid;
