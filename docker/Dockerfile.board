@@ -1,0 +1,31 @@
+# The Backlot board: python + fastapi + uvicorn, nothing else.
+#
+# Deliberately minimal. The board is a small HTTP server that renders
+# the storyboard; it needs no ffmpeg, no node, no browser and no GPU.
+# Keeping it that small keeps the image small and keeps the attack
+# surface small.
+#
+# The repository is bind-mounted at /app at run time, so nothing but
+# requirements.txt is baked in.
+
+FROM python:3.12-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      curl \
+      ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+EXPOSE 4750
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=6 \
+  CMD python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4750/api/health',timeout=4).status==200 else 1)"
+
+CMD ["python", "-m", "backlot", "serve", "--host", "0.0.0.0", "--port", "4750"]

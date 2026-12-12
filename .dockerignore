@@ -1,0 +1,38 @@
+# The build context is the repo root (the pipeline image installs
+# requirements.txt), so keep it small. Everything here is either huge,
+# regenerated, or irrelevant to an image build.
+.git
+.github
+.runtime
+.venv
+.uvcache
+.backlot
+.claude
+.codex
+.cursor
+.opencode
+.agents
+.playwright-mcp
+
+# Generated work products. They are bind-mounted at runtime, never
+# baked into an image.
+projects
+out
+assets
+node_modules
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.venv
+
+# Editor / OS noise
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Docs and skills: not needed to run the pipeline.
+docs
+skills
+*.md
+!requirements*.txt

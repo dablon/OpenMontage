@@ -43,18 +43,18 @@ services:
       - "om-comfy-temp:/root/ComfyUI/temp"
       - "om-comfy-user:/root/ComfyUI/user"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8188/system_stats"]
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8188/system_stats',timeout=4).status==200 else 1)"]
       interval: 15s
       timeout: 5s
-      start_period: 90s
+      start_period: 120s
       retries: 20
 
   board:
     build:
-      context: .
-      dockerfile: Dockerfile.pipeline
-      args:
-        WITH_NODE: "0"
+      # The board image installs requirements.txt, so its context is the
+      # repo root. .dockerignore keeps the context small.
+      context: ".."
+      dockerfile: docker/Dockerfile.board
     image: openmontage/board:latest
     container_name: om-board
     restart: unless-stopped
@@ -75,10 +75,8 @@ services:
   #     docker compose --profile tools run --rm pipeline python scripts/...
   pipeline:
     build:
-      context: .
-      dockerfile: Dockerfile.pipeline
-      args:
-        WITH_NODE: "1"
+      context: ".."
+      dockerfile: docker/Dockerfile.pipeline
     image: openmontage/pipeline:latest
     container_name: om-pipeline
     profiles: ["tools"]

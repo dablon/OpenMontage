@@ -133,5 +133,38 @@ lint: ensure-venv
 	"$(RUN_PYTHON)" -m py_compile tools/cost_tracker.py
 	"$(RUN_PYTHON)" -m py_compile tools/analysis/composition_validator.py
 
+# --- host hygiene -------------------------------------------------------
+# Windows allocates a console window for any console app that does not
+# already have one, and this pipeline starts things detached. The
+# watchdog hides the ones that get allocated behind the user's back and
+# reaps the browser daemons a render leaves behind.
+watchdog-start:
+	@"$(RUN_PYTHON)" scripts/console_watchdog.py --daemon
+
+watchdog-stop:
+	@"$(RUN_PYTHON)" scripts/console_watchdog.py --stop
+
+watchdog-status:
+	@"$(RUN_PYTHON)" scripts/console_watchdog.py --status
+
+cleanup-bg:
+	@"$(RUN_PYTHON)" scripts/cleanup_bg.py
+
+# --- docker stack -------------------------------------------------------
+docker-build:
+	@docker compose -f docker/compose.yaml build
+
+docker-up:
+	@"$(RUN_PYTHON)" scripts/docker_stack.py up --stop-host
+
+docker-down:
+	@"$(RUN_PYTHON)" scripts/docker_stack.py down
+
+docker-status:
+	@"$(RUN_PYTHON)" scripts/docker_stack.py status
+
+docker-logs:
+	@"$(RUN_PYTHON)" scripts/docker_stack.py logs
+
 clean:
 	$(BASE_PYTHON) -c "import pathlib, shutil; excluded=[pathlib.Path('$(VENV_DIR)'), pathlib.Path('venv')]; skip=lambda p: any(p == root or root in p.parents for root in excluded); roots=[p for p in pathlib.Path('.').rglob('__pycache__') if not skip(p)]; [shutil.rmtree(p) for p in roots]; files=[p for p in pathlib.Path('.').rglob('*.pyc') if not skip(p)]; [p.unlink() for p in files]"
