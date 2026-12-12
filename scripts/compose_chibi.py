@@ -80,10 +80,16 @@ if not composition.exists():
 # ----------------------------------------------------------------------
 print("--- burn captions ---", flush=True)
 captioned = RENDERS / "composition_captioned.mp4"
+# The ass filter takes a FILE PATH inside a filtergraph, and ':' is the
+# filtergraph separator - so a Windows path like C:\...\captions.ass
+# makes ffmpeg parse "C" as a filter name and fail with a nonsense
+# error. A repo-relative path with forward slashes has no colon and
+# resolves against the cwd (the repo root).
+ass_rel = f"projects/{PID}/assets/captions.ass"
 subprocess.run(
     ["ffmpeg", "-y", "-v", "error",
      "-i", str(composition),
-     "-vf", f"ass={ASSETS / 'captions.ass'}",
+     "-vf", f"ass={ass_rel}",
      "-c:v", "libx264", "-preset", "slow", "-crf", "17",
      "-pix_fmt", "yuv420p", "-r", str(FPS),
      "-an", str(captioned)],
@@ -97,18 +103,12 @@ print("captioned ->", captioned)
 mix = ASSETS / "audio" / "mix_final.wav"
 final = RENDERS / "chibi_shonen_hero_final.mp4"
 
-comp_has_audio = subprocess.run(
-    ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
-     "stream=codec_name", "-of", "csv=p=0", str(captioned)],
-    capture_output=True, text=True).stdout.strip()
-
+# The caption burn drops the audio (-an) on purpose: the caption pass is
+# a video-only step so it can be verified on its own. The bed is then
+# muxed from the file that was measured, so the mix that shipped is the
+# mix that was checked - not whatever the renderer happened to produce.
 cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(captioned), "-i", str(mix)]
-if comp_has_audio:
-    cmd += ["-map", "0:v:0", "-map", "0:a:0"]
-    print("composition carried audio; using it")
-else:
-    cmd += ["-map", "0:v:0", "-map", "1:a:0"]
-    print("composition had no audio; muxing the pre-built bed")
+cmd += ["-map", "0:v:0", "-map", "1:a:0"]
 cmd += [
     "-c:v", "libx264", "-preset", "slow", "-crf", "18",
     "-pix_fmt", "yuv420p", "-r", str(FPS),

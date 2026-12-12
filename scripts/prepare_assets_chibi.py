@@ -63,10 +63,16 @@ for clip_id, (src_name, start, end, trim_in) in SCENES.items():
         f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
         f"crop={WIDTH}:{HEIGHT},setsar=1,fps={FPS},format=yuv420p"
     )
+    # Round the frame count UP. A scene window is rarely a whole number of
+    # frames (3.4s is 81.6 frames), and rounding down leaves the clip a
+    # fraction of a frame short of its slot - which the composition then
+    # fills with a held final frame. Rounding up means the clip always
+    # covers its slot and the cut lands on real motion.
+    frames = -(-int(round(length * FPS * 1000)) // 1000)
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error",
          "-ss", f"{trim_in:.3f}", "-i", str(src),
-         "-t", f"{length:.3f}",
+         "-frames:v", str(frames),
          "-vf", vf,
          "-c:v", "libx264", "-preset", "slow", "-crf", "17",
          "-pix_fmt", "yuv420p", "-r", str(FPS),

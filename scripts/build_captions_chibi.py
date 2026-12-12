@@ -28,7 +28,15 @@ WIDTH, HEIGHT = 1080, 1920
 FONT_SIZE = 72
 OUTLINE = 5          # a heavy black outline keeps the caption legible
                      # over both the gold aura and the black flash
-MARGIN_V = 700      # keeps the caption clear of the bottom 660px UI zone
+# Top-anchored, just under the 240px the plan keeps clear at the top.
+#
+# The bottom is the obvious home for a TikTok caption and it is wrong for
+# THIS film: the hero is centred and large in frame, so a caption at the
+# bottom lands squarely across his chin and eyes - and the face is the
+# whole payload in sc5. The sky above the hero is empty in every shot, so
+# the caption goes there.
+ALIGNMENT = 8        # ASS alignment 8 = top-centre
+MARGIN_V = 270       # for a top-aligned style this is the distance from the top
 MARGIN_H = 90
 MARGIN_TOP = 240    # the top 240px stays clear
 
@@ -70,7 +78,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Narration,Arial Black,{FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,{OUTLINE},2,2,80,80,{MARGIN_V},1
+Style: Narration,Arial Black,{FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,{OUTLINE},2,{ALIGNMENT},{MARGIN_H},{MARGIN_H},{MARGIN_V},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -87,7 +95,8 @@ for entry in manifest["sections"]:
     lines = wrap(text, 30)
     body = r"\N".join(lines)
     events.append(
-        f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Narration,,0,0,0,,{body}"
+        f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Narration,,"
+        f"{MARGIN_H},{MARGIN_H},{MARGIN_V},,{body}"
     )
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
