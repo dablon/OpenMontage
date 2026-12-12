@@ -149,6 +149,15 @@ for i, t in enumerate(sample_times):
     if png.exists():
         frame_paths.append(str(png.relative_to(ROOT)).replace("\\", "/"))
 
+# The two authored black flashes are BLACK BY DESIGN, so a sample that
+# lands on one is not a dead frame - it is the film working.
+FLASH_WINDOWS = [(2.60, 2.71), (10.68, 10.79)]
+
+
+def on_flash(t: float) -> bool:
+    return any(a <= t <= b for a, b in FLASH_WINDOWS)
+
+
 black = []
 for t, fp in zip(sample_times, frame_paths):
     stats = subprocess.run(
@@ -156,7 +165,7 @@ for t, fp in zip(sample_times, frame_paths):
          "signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"],
         capture_output=True, text=True)
     m = re.search(r"YAVG=([\d.]+)", stats.stderr or "")
-    if m and float(m.group(1)) < 5:
+    if m and float(m.group(1)) < 5 and not on_flash(t):
         black.append(t)
 
 loud = subprocess.run(
@@ -173,6 +182,19 @@ has_audio = a.get("codec_name") is not None
 print(f"probe: {v.get('width')}x{v.get('height')} @ {v.get('r_frame_rate')} "
       f"{duration:.3f}s audio={has_audio} mean={mean_v} max={max_v}")
 print(f"black frames: {black if black else 'none'}")
+
+# The frame-by-frame audit is a separate script so its measurements can
+# be read on their own, and so the review is backed by a measurement
+# rather than an assertion.
+verification = {}
+verify_script = ROOT / "scripts" / "verify_film_chibi.py"
+if verify_script.exists():
+    vproc = subprocess.run([sys.executable, str(verify_script)], cwd=str(ROOT),
+                            capture_output=True, text=True)
+    print(vproc.stdout[-3000:] if vproc.stdout else "")
+    vpath = ART / "verification.json"
+    if vpath.exists():
+        verification = json.loads(vpath.read_text(encoding="utf-8"))
 
 render_report = {
     "version": "1.0",
@@ -242,6 +264,7 @@ final_review = {
             "unreadable_text": False,
             "issues": [f"black frame at {t}s" for t in black],
         },
+        "frame_audit": verification,
         "audio_spotcheck": {
             "narration_present": True,
             "music_present": True,
