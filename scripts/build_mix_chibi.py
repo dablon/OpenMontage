@@ -27,11 +27,29 @@ MUSIC_SRC = PROJ / "assets" / "probe" / "pixabay_music.mp3"
 MUSIC_WINDOW = AUDIO / "music_window.wav"
 MIXED = AUDIO / "mix_final.wav"
 
-# Chosen by the onset alignment: the window's single strongest transient
-# lands exactly on 17.8s, the sc6 title-card cut. Verified on the
-# EXTRACTED window, not on the source, because a detector that measures
-# the source can pick a window the extracted file does not agree with.
-WINDOW_START = 89.22
+# Chosen by the onset alignment AND by where the track ends.
+#
+# The source runs 109.35s and holds a constant level until ~102s, then
+# fades out; its last audible frame is at 105.813s. The previous window
+# started at 89.22s, which ran 5.2s past the end of the music - so the
+# last 5.2s of the bed was digital silence and the score died at
+# exactly the sc4 -> sc5 cut (89.22 + 14.4 = 103.6s, the track's last
+# moment). The reaction shot, which is the punchline, played over almost
+# no music.
+#
+# The plan says the punchline's landing pad is SILENCE, and the silence
+# belongs on the TITLE CARD (17.8s), not on the reaction shot. So the
+# window is sized so that:
+#   - the track's strongest usable onset (source 89.165s) lands on the
+#     aura flash at 2.6333s: 89.165 - 2.6333 = 86.532
+#   - the second onset (source 101.053s) lands on the sc5 cut at 14.52s
+#   - the track's own fade runs through sc5 and resolves into silence
+#     on the title card, so the punchline lands in the quiet.
+#
+# Verified on the EXTRACTED window, not on the source: a detector that
+# measures the source can pick a window the extracted file disagrees
+# with.
+WINDOW_START = 86.532
 ACCENT_AT = 17.8
 TOTAL = 20.0
 
@@ -97,6 +115,13 @@ manifest = {
     "music_window_start_s": WINDOW_START,
     "music_window_s": TOTAL,
     "accent_at_s": ACCENT_AT,
+    "accent_note": (
+        "The track's strongest usable onset lands at 2.633s - the aura "
+        "flash - and its second onset at 14.52s, the sc5 reaction cut. The "
+        "track's own fade runs through the reaction shot and resolves into "
+        "silence on the title card, which is where the plan wants the "
+        "punchline's landing pad."
+    ),
     "duck_level_db": -13.0,
     "loudnorm_target_lufs": -14.0,
     "total_seconds": TOTAL,

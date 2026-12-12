@@ -1,0 +1,42 @@
+# The pipeline runner: python + ffmpeg, plus node/bun when the
+# HyperFrames composition has to render inside the container.
+#
+# The board service uses this image too - it only needs fastapi and
+# uvicorn, which are already in requirements.txt.
+
+FROM python:3.12-slim
+
+ARG WITH_NODE=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ffmpeg \
+      git \
+      curl \
+      ca-certificates \
+      fonts-liberation \
+      libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
+
+# Node 22 + bun: the HyperFrames renderer is a node/bun CLI and it
+# drives a headless Chrome. Skipped when WITH_NODE=0 (the board does
+# not need it, and it keeps that image small).
+RUN if [ "$WITH_NODE" = "1" ]; then \
+      curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+      && apt-get install -y --no-install-recommends nodejs \
+      && rm -rf /var/lib/apt/lists/* \
+      && curl -fsSL https://bun.sh/install | bash \
+      && ln -sf /root/.bun/bin/bun /usr/local/bin/bun \
+    fi
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    NODE_PATH=/app/projects/*/node_modules
+
+WORKDIR /app
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+# The entrypoint is overridden per service; this is the default for
+# running the pipeline scripts by hand.
+CMD ["python", "-m", "backlot", "serve", "--host", "0.0.0.0", "--port", "4750"]

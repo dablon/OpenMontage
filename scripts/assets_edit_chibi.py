@@ -37,6 +37,12 @@ SCENES = [
 spec = json.loads((PROJ / "render_spec.json").read_text(encoding="utf-8"))
 spec_by_id = {c["id"]: c for c in spec["clips"]}
 
+# Source in-points applied by prepare_assets_chibi.py. Only sc4 needs one:
+# its 2.4s scene window is a fraction of the 5.04s clip and the payload
+# sits at the end. Kept in step with that script on purpose - two lists
+# that can disagree are two lists that will.
+TRIM_IN = {"sc4": 2.625}
+
 assets = []
 cuts = []
 
@@ -63,9 +69,11 @@ for scene_id, clip_id, start, end, tin, tout in SCENES:
             "subtype": "atelier_composition",
             "generation_summary": (
                 "HyperFrames atelier sub-composition. The type block sits inside "
-                "the 900x1400 universal safe zone with nothing in the bottom "
-                "660px. Anton and Archivo are bundled as local woff2 so the "
-                "render cannot fall back to a generic face."
+                "the intersection of all three platform safe areas (x 120-888, "
+                "y 288-840), not the 900x1400 zone the scene plan assumed - the "
+                "three platforms disagree and the platform one decides. Anton "
+                "and Archivo are bundled as local woff2 so the render cannot "
+                "fall back to a generic face."
             ),
             "provider": "hyperframes",
             "license": "Generated locally. Anton and Archivo are SIL Open Font License.",
@@ -101,7 +109,6 @@ for scene_id, clip_id, start, end, tin, tout in SCENES:
         "source_tool": "wan22_5b_gguf_video",
         "scene_id": scene_id,
         "prompt": c["prompt"],
-        "seed": rec.get("seed"),
         "model": "Wan 2.2 TI2V-5B (GGUF Q5_K_M, ComfyUI local)",
         "cost_usd": 0.0,
         "duration_seconds": round(end - start, 3),
@@ -111,11 +118,16 @@ for scene_id, clip_id, start, end, tin, tout in SCENES:
         "subtype": c.get("operation", "text_to_video"),
         "generation_summary": (
             f"Local ComfyUI render, 704x1280, 121 frames @ 24fps, 20 steps, tiled "
-            f"VAE decode, {rec.get('wall_s', 0):.0f}s wall clock. "
+            f"VAE decode, {rec.get('wall_s', 0):.0f}s wall clock, prompt_id "
+            f"{rec.get('prompt_id', 'n/a')}. "
             + (f"Image-to-video from the Kiro anchor frame for character "
                f"consistency. " if c.get("operation") == "image_to_video" else "")
             + f"Trimmed to the scene window {start:.1f}-{end:.1f}s and re-framed "
               f"1080x1920 by cover-crop."
+            + (f" Source in-point {TRIM_IN[clip_id]:.3f}s: the scene window is "
+               f"2.4s out of a 5.04s clip, and the payload (the leaf breaking "
+               f"into ash) only happens in the last 58 frames - a trim at 0 "
+               f"would cut before it." if clip_id in TRIM_IN else "")
         ),
         "provider": "wan",
         "license": "Generated locally; no third-party rights.",
@@ -169,8 +181,12 @@ assets.append({
     "format": "mp3",
     "subtype": "music",
     "generation_summary": (
-        "Window starts at 89.22s of the source so the track's strongest "
-        "transient lands exactly on the 17.8s title-card cut."
+        "Window starts at 86.532s of the source. The source holds a "
+        "constant level until ~102s and then fades; its last audible frame "
+        "is at 105.813s. The window is sized so the track's transients land "
+        "on the film's own beats and its fade runs through the reaction "
+        "shot and resolves into silence on the title card, which is where "
+        "the plan puts the punchline's landing pad."
     ),
     "provider": "pixabay",
     "license": "Pixabay Content License - publication-safe without attribution.",
@@ -200,52 +216,71 @@ asset_manifest = {
 edit_decisions = {
     "version": "1.0",
     "cuts": cuts,
+    # The caption layer is the film's only overlay. It is declared here
+    # with the geometry it actually uses: top-centred, 90px side margins,
+    # 270px down from the top edge (ASS alignment 8, marginV 270).
     "overlays": [
         {
-            "asset_id": "audio_narration_bed",
+            "asset_id": "caption_track",
             "start_seconds": 0.0,
-            "end_seconds": 20.0,
-            "position": {"x": 0, "y": 0, "scale": 1.0, "rotation": 0},
+            "end_seconds": 17.8,
+            "position": {"x": 90, "y": 270, "width": 900},
+            "opacity": 1.0,
         },
     ],
     "audio": {
-        "narration_bed": f"projects/{PID}/assets/audio/narration_bed.wav",
-        "mixed_bed": f"projects/{PID}/assets/audio/mix_final.wav",
-        "mix_method": (
-            "full_mix: narration at full level, music ducked under it, "
-            "loudnorm to -14 LUFS / -1 dBTP. Measured ducking depth 17.6 dB, "
-            "mean -15.1 dB, max -1.5 dB (no clipping)."
-        ),
+        "narration": {
+            "segments": [
+                {
+                    "asset_id": "audio_narration_bed",
+                    "start_seconds": 0.0,
+                    "end_seconds": 20.0,
+                },
+            ],
+        },
+        "music": {
+            "asset_id": "audio_music_window",
+            "volume": 1.0,
+            "fade_in_seconds": 0.0,
+            "fade_out_seconds": 0.0,
+            "ducking": {
+                "enabled": True,
+                "threshold_db": -30.0,
+                "reduction_db": 17.6,
+                "attack_ms": 120,
+                "release_ms": 400,
+            },
+        },
+        "sfx": [],
     },
     "subtitles": {
-        "format": "ass",
-        "path": f"projects/{PID}/assets/captions.ass",
+        "enabled": True,
+        "style": "sentence",
+        "source": f"projects/{PID}/assets/captions.ass",
         "font": "Arial Black",
-        "font_size_px": 72,
-        "burned_in": True,
-        "note": (
-            "The caption layer carries the narration and nothing else. It never "
-            "restates the title card, and the sc6 window carries no caption at "
-            "all."
-        ),
+        "font_size": 72,
+        "color": "#FFFFFF",
+        "outline_color": "#08090F",
+        "position": "top-center",
+        "max_words_per_line": 22,
     },
-    "music": {
-        "source": f"projects/{PID}/assets/probe/pixabay_music.mp3",
-        "window_start_seconds": 89.22,
-        "accent_at_seconds": 17.8,
-        "license": "Pixabay Content License",
-    },
-    "transitions": {
-        "family": "hard cut",
-        "exceptions": [
-            "sc6 fades out over the final 6 frames",
-            "two authored 2-frame black flashes (sc1 aura peak, sc3 beam release)",
-        ],
-        "rationale": (
-            "The cut is the most invisible transition and it carries the comedic "
-            "timing: the cut to the leaf is the setup for the joke."
-        ),
-    },
+    "transitions": [
+        {
+            "type": "black_flash",
+            "at_seconds": 2.6333,
+            "duration_seconds": 0.0667,
+        },
+        {
+            "type": "black_flash",
+            "at_seconds": 10.7,
+            "duration_seconds": 0.0667,
+        },
+        {
+            "type": "fade",
+            "at_seconds": 19.8,
+            "duration_seconds": 0.2,
+        },
+    ],
     "renderer_family": "cinematic-trailer",
     "render_runtime": "hyperframes",
     "composition_mode": "atelier",
@@ -261,16 +296,45 @@ edit_decisions = {
     },
     "slideshow_risk_score": {"average": 0.12, "verdict": "strong"},
     "end_tag": {
-        "kind": "title_card",
-        "text": "Diez anos para una hoja",
-        "duration_seconds": 2.2,
-        "note": "The joke lands in silence; the 2.2s hold is the punchline's landing pad.",
+        "offset_seconds": 17.8,
+        "notes": (
+            "Title card: 'Diez anos para una hoja', 2.2s. The joke lands in "
+            "silence and the 2.2s hold is the punchline's landing pad. It is "
+            "the last element on the timeline, so the body is 17.8s and the "
+            "tag starts at 17.8s."
+        ),
     },
     "metadata": {
         "project": PID,
         "duration_seconds": 20.0,
         "resolution": "1080x1920",
         "fps": 24,
+        "narration_bed": f"projects/{PID}/assets/audio/narration_bed.wav",
+        "mixed_bed": f"projects/{PID}/assets/audio/mix_final.wav",
+        "mix_method": (
+            "full_mix: narration at full level, music ducked under it, "
+            "loudnorm to -14 LUFS / -1 dBTP. Measured ducking depth 17.6 dB, "
+            "mean -15.1 dB, max -1.4 dB (no clipping)."
+        ),
+        "music_window_start_seconds": 86.532,
+        "music_accent_at_seconds": 17.8,
+        "music_accent_note": (
+            "The score's transients land on the film's own beats - one at "
+            "10.658s, 9ms from the beam-release flash at 10.6667s - and the "
+            "track's natural fade runs through the reaction shot and "
+            "resolves into silence on the title card. The plan puts the "
+            "punchline's landing pad in silence AFTER the punchline, not "
+            "on the reaction shot itself."
+        ),
+        "music_license": "Pixabay Content License",
+        "captions_burned_in": True,
+        "caption_note": (
+            "The caption layer carries the narration and nothing else. It never "
+            "restates the title card, and the sc6 window carries no caption at "
+            "all. It sits at the TOP of the safe area, not the bottom: the "
+            "composition puts a large hero dead centre, so the bottom caption "
+            "band would have covered the hero's chin and the sc5 grin."
+        ),
         "note": (
             "The clips are rendered at 704x1280 (the model's native portrait "
             "frame) and re-framed to 1080x1920 by cover-crop in the compose stage."

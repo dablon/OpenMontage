@@ -1,0 +1,106 @@
+# The OpenMontage stack: ComfyUI on the GPU, the Backlot board and the
+# pipeline runner, all in containers.
+#
+# THE POINT
+#
+# The host used to carry a 24GB ComfyUI checkout with its own virtualenv
+# and torch build, a board server, a node toolchain, and a browser
+# daemon per render - plus the console windows that came with all of
+# it. Now the host carries the repo and nothing else.
+#
+# THE MODELS
+#
+# The Wan checkpoints are ~24GB. They are bind-mounted READ-ONLY from
+# wherever they already live, so there is no second copy and the
+# container cannot modify them. Point COMFYUI_MODELS at a different
+# folder (or at a named volume) to change that - nothing else moves.
+#
+#   COMFYUI_MODELS=C:/repos/nico/comfyui-wan22/ComfyUI/models
+
+name: openmontage
+
+services:
+  comfyui:
+    build:
+      context: .
+      dockerfile: Dockerfile.comfyui
+    image: openmontage/comfyui:wan22
+    container_name: om-comfyui
+    restart: unless-stopped
+    # The whole reason for the container: the GPU, passed through.
+    gpus: all
+    ports:
+      - "8188:8188"
+    # ComfyUI's dataloader needs a big /dev/shm or it falls over on
+    # large video batches.
+    shm_size: "4gb"
+    environment:
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - "${COMFYUI_MODELS:-C:/repos/nico/comfyui-wan22/ComfyUI/models}:/root/ComfyUI/models:ro"
+      - "om-comfy-output:/root/ComfyUI/output"
+      - "om-comfy-input:/root/ComfyUI/input"
+      - "om-comfy-temp:/root/ComfyUI/temp"
+      - "om-comfy-user:/root/ComfyUI/user"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8188/system_stats"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 20
+
+  board:
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+      args:
+        WITH_NODE: "0"
+    image: openmontage/board:latest
+    container_name: om-board
+    restart: unless-stopped
+    command: ["python", "-m", "backlot", "serve", "--host", "0.0.0.0", "--port", "4750"]
+    ports:
+      - "4750:4750"
+    volumes:
+      # The repo is shared with the host so the board and the agent
+      # scripts always see the same tree.
+      - "..:/app"
+      # The board's own state goes to a volume, so the host's .backlot
+      # folder stays untouched.
+      - "om-board-state:/app/.backlot"
+    environment:
+      PYTHONUNBUFFERED: "1"
+
+  # The pipeline runner. Started on demand:
+  #     docker compose --profile tools run --rm pipeline python scripts/...
+  pipeline:
+    build:
+      context: .
+      dockerfile: Dockerfile.pipeline
+      args:
+        WITH_NODE: "1"
+    image: openmontage/pipeline:latest
+    container_name: om-pipeline
+    profiles: ["tools"]
+    stdin_open: true
+    tty: false
+    working_dir: /app
+    volumes:
+      - "..:/app"
+      - "om-pipeline-state:/app/.runtime"
+    environment:
+      PYTHONUNBUFFERED: "1"
+      # Inside the network the server is the service name, not localhost.
+      COMFYUI_SERVER_URL: "http://comfyui:8188"
+      COMFYUI_VIDEO_SERVER_URL: "http://comfyui:8188"
+    depends_on:
+      comfyui:
+        condition: service_healthy
+
+volumes:
+  om-comfy-output:
+  om-comfy-input:
+  om-comfy-temp:
+  om-comfy-user:
+  om-board-state:
+  om-pipeline-state:

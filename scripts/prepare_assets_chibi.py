@@ -36,7 +36,17 @@ SCENES = {
     "sc1": ("sc1_aura_ignition.mp4", 0.0, 3.3, 0.0),
     "sc2": ("sc2_training.mp4", 3.3, 8.2, 0.0),
     "sc3": ("sc3_rayo_kohaku.mp4", 8.2, 12.0, 0.0),
-    "sc4": ("sc4_leaf.mp4", 12.0, 14.4, 0.0),
+    # sc4 is the only clip whose scene window is much shorter than the
+    # clip (2.4s out of 5.04s), so it is the only one that needs an
+    # in-point. Trimming at 0 would show the beam approaching and then
+    # cut BEFORE the leaf disintegrates - the payload of the whole
+    # insert, thrown away. Measured on the render: the cyan beam/mote
+    # count runs ~900px through frame 74, climbs to ~3.5k by frame 95
+    # and explodes to ~8.4k by frame 120 as the leaf bursts into ash.
+    # In-point 63 takes frames 63-120: an intact leaf, the beam
+    # thickening, the impact, and the full ash burst, ending on the
+    # last frame of the clip so the cut into sc5 lands on the payoff.
+    "sc4": ("sc4_leaf.mp4", 12.0, 14.4, 2.625),
     "sc5": ("sc5_reaction.mp4", 14.4, 17.8, 0.0),
 }
 

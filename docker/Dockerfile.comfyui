@@ -1,0 +1,39 @@
+# ComfyUI for Wan 2.2 TI2V-5B (GGUF) on the local GPU.
+#
+# WHY A CONTAINER
+#
+# The host install was a 24GB ComfyUI checkout with its own virtualenv,
+# its own torch build and its own stray console window. Every render
+# also leaked a background browser daemon. The container moves all of
+# that off the host: the GPU is passed through, the models are mounted
+# read-only, and the only writable state is a named volume.
+#
+# The base is pinned to cu130 because the host ran torch 2.14.1+cu130 -
+# the same CUDA major version means the same checkpoints load without
+# a surprise conversion on the first render.
+
+FROM yanwk/comfyui-boot:cu130-slim
+
+ARG COMFYUI_GGUF_COMMIT=6ea2651e7df66d7585f6ffee804b20e92fb38b8a
+
+# ComfyUI-GGUF (city96) is the node that loads the GGUF-quantised Wan
+# checkpoints. It is pinned to the exact commit the host used, so the
+# node names in the workflow graph still resolve.
+RUN pip install --no-cache-dir gguf \
+ && git clone --filter=blob:none https://github.com/city96/ComfyUI-GGUF.git \
+      /opt/ComfyUI/custom_nodes/ComfyUI-GGUF \
+ && cd /opt/ComfyUI/custom_nodes/ComfyUI-GGUF \
+ && git checkout ${COMFYUI_GGUF_COMMIT} \
+ && pip install --no-cache-dir -r requirements.txt \
+ && rm -rf /opt/ComfyUI/custom_nodes/ComfyUI-GGUF/.git
+
+# The container writes only here. Everything the pipeline produces is
+# written into the mounted project directory, not into the image.
+ENV PYTHONUNBUFFERED=1 \
+    COMFYUI_PORT=8188 \
+    COMFYUI_ARGS="--listen 0.0.0.0 --port 8188 --disable-auto-launch"
+
+EXPOSE 8188
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=20 \
+  CMD curl -fsS http://127.0.0.1:8188/system_stats || exit 1

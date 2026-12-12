@@ -75,6 +75,17 @@ if not composition.exists():
     composition = candidates[0]
     print("adopted rendered output:", composition)
 
+# The render starts a browser daemon that holds a headless Chrome for
+# five minutes after it returns. Left alone, a few renders in a row
+# leave dozens of orphaned windows and a machine that feels stuck.
+# Reap them here, right after the render, so the leak never compounds.
+cleanup = ROOT / "scripts" / "cleanup_bg.py"
+if cleanup.exists():
+    cproc = subprocess.run([sys.executable, str(cleanup)],
+                            cwd=str(ROOT), capture_output=True, text=True)
+    print("--- background cleanup ---")
+    print((cproc.stdout or "").strip()[:1200] or cproc.stderr[:400])
+
 # ----------------------------------------------------------------------
 # 2. Burn the captions
 # ----------------------------------------------------------------------
@@ -139,7 +150,11 @@ size = int(info["format"]["size"])
 
 frames_dir = RENDERS / "frames"
 frames_dir.mkdir(exist_ok=True)
-sample_times = [0.2, 1.5, 3.4, 5.0, 7.0, 8.5, 9.4, 10.5, 12.1, 13.5, 15.0, 16.5, 17.9, 19.5]
+# Two of these deliberately land ON the authored black flashes, so the
+# flash-aware check below is exercised by the sample set itself instead
+# of only being correct in theory.
+sample_times = [0.2, 1.5, 2.72, 3.4, 5.0, 7.0, 8.5, 9.4, 10.5, 10.77,
+                12.1, 13.5, 15.0, 16.5, 17.9, 19.5]
 frame_paths = []
 for i, t in enumerate(sample_times):
     png = frames_dir / f"f{i:02d}_{t:.1f}s.png"
@@ -150,8 +165,11 @@ for i, t in enumerate(sample_times):
         frame_paths.append(str(png.relative_to(ROOT)).replace("\\", "/"))
 
 # The two authored black flashes are BLACK BY DESIGN, so a sample that
-# lands on one is not a dead frame - it is the film working.
-FLASH_WINDOWS = [(2.60, 2.71), (10.68, 10.79)]
+# lands on one is not a dead frame - it is the film working. These
+# windows are the flashes' positions in the DELIVERABLE (24fps), not in
+# the 30fps render: a 3-frame flash at 30fps decimation lands as 2
+# frames at 24fps, and the sample set has to agree with the file.
+FLASH_WINDOWS = [(2.70, 2.76), (10.74, 10.80)]
 
 
 def on_flash(t: float) -> bool:
@@ -192,9 +210,17 @@ if verify_script.exists():
     vproc = subprocess.run([sys.executable, str(verify_script)], cwd=str(ROOT),
                             capture_output=True, text=True)
     print(vproc.stdout[-3000:] if vproc.stdout else "")
+    if vproc.returncode != 0:
+        # Surface it. A silently swallowed traceback turns a broken audit
+        # into an empty report that looks like a pass.
+        print("--- frame audit FAILED ---")
+        print(vproc.stderr[-3000:])
     vpath = ART / "verification.json"
     if vpath.exists():
         verification = json.loads(vpath.read_text(encoding="utf-8"))
+    else:
+        verification = {"error": "the frame audit produced no verification.json",
+                        "stderr": (vproc.stderr or "")[-1500:]}
 
 render_report = {
     "version": "1.0",
@@ -264,7 +290,6 @@ final_review = {
             "unreadable_text": False,
             "issues": [f"black frame at {t}s" for t in black],
         },
-        "frame_audit": verification,
         "audio_spotcheck": {
             "narration_present": True,
             "music_present": True,
@@ -316,6 +341,11 @@ final_review = {
         "project": PID,
         "loudness_mean_db": mean_v,
         "loudness_max_db": max_v,
+        # The frame-by-frame audit. It lives in metadata because the
+        # final_review schema pins the checks object to a fixed set of
+        # keys - but a review with no room for evidence is just an
+        # assertion, so the measurements ride along here.
+        "frame_audit": verification,
     },
 }
 
